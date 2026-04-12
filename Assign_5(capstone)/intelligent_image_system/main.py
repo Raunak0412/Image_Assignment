@@ -65,6 +65,44 @@ def capture_from_webcam():
     return frame
 
 
+def pick_file_dialog(title, filetypes):
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root = tk.Tk()
+        root.withdraw()
+        selected = filedialog.askopenfilename(title=title, filetypes=filetypes)
+        root.destroy()
+    except Exception as exc:
+        raise RuntimeError(
+            "File picker could not be opened. Run with --image PATH instead."
+        ) from exc
+
+    if not selected:
+        raise FileNotFoundError("No file was selected.")
+    return Path(selected)
+
+
+def pick_folder_dialog(title):
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root = tk.Tk()
+        root.withdraw()
+        selected = filedialog.askdirectory(title=title)
+        root.destroy()
+    except Exception as exc:
+        raise RuntimeError(
+            "Folder picker could not be opened. Run with --folder PATH instead."
+        ) from exc
+
+    if not selected:
+        raise FileNotFoundError("No folder was selected.")
+    return Path(selected)
+
+
 def load_image(path):
     image = cv2.imread(str(path))
     if image is None:
@@ -88,21 +126,33 @@ def images_in_folder(folder_path):
 
 def ask_user_input_mode():
     print("\nChoose input mode:")
-    print("1. Single image path")
-    print("2. Folder path (all images in folder)")
+    print("1. Single image upload")
+    print("2. Folder upload (all images in folder)")
     print("3. Webcam capture")
     choice = input("Enter 1/2/3: ").strip()
 
     if choice == "1":
-        image_path = Path(input("Enter full image path: ").strip()).expanduser()
+        image_path = pick_file_dialog(
+            "Select an image",
+            [
+                ("Image files", "*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp"),
+                ("All files", "*.*"),
+            ],
+        )
         return "image", image_path
     if choice == "2":
-        folder_path = Path(input("Enter full folder path: ").strip()).expanduser()
+        folder_path = pick_folder_dialog("Select a folder containing images")
         return "folder", folder_path
     if choice == "3":
         return "webcam", None
 
     raise ValueError("Invalid choice. Please run again and enter 1, 2, or 3.")
+
+
+def handle_empty_selection(message):
+    print(f"\n{message}")
+    print("No file or folder was uploaded. Ending run.")
+    return None, None
 
 
 def preprocess(image):
@@ -534,7 +584,12 @@ def main():
         for path in images_in_folder(folder_path):
             process_pipeline(load_image(path), path.stem.replace(" ", "_"), out_dir)
     else:
-        mode, target = ask_user_input_mode()
+        try:
+            mode, target = ask_user_input_mode()
+        except (FileNotFoundError, RuntimeError) as exc:
+            handle_empty_selection(str(exc))
+            return
+
         if mode == "webcam":
             frame = capture_from_webcam()
             process_pipeline(frame, "webcam_capture", out_dir)
